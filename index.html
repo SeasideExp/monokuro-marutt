@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>モノクロまるっ Ver.1.00 — 白黒印刷用 画像変換ツール</title>
+  <meta name="description" content="白黒印刷の黒つぶれと背景の地汚れを防ぐ、ブラウザ完結型・高速画像変換ツール「モノクロまるっ」">
+  <script>
+    try {
+      if (localStorage.getItem('monokuro_theme') === 'dark') {
+        document.documentElement.setAttribute('data-theme', 'dark');
+      }
+    } catch (_) {}
+  </script>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- グローバル ドラッグ＆ドロップ オーバーレイ -->
+  <div id="globalDropOverlay" class="global-drop-overlay" aria-hidden="true">
+    <div class="global-drop-card">
+      <div class="drop-icon-lg" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+      </div>
+      <p class="global-drop-title">ここに画像をドロップして追加</p>
+      <p class="global-drop-sub">JPEG / PNG / WebP（複数枚の一括読み込みに対応）</p>
+    </div>
+  </div>
+
+  <!-- ヘッダー -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="38" height="38">
+            <defs>
+              <clipPath id="brandMarkClip">
+                <circle cx="32" cy="32" r="29"/>
+              </clipPath>
+            </defs>
+            <g clip-path="url(#brandMarkClip)">
+              <rect x="0" y="0" width="64" height="33" fill="#ffffff"/>
+              <rect x="0" y="33" width="64" height="31" fill="#0a0a0c"/>
+              <text x="25.5" y="29" text-anchor="middle" font-family="'Yu Mincho', 'Hiragino Mincho ProN', 'MS PMincho', serif" font-size="23" font-weight="700" fill="#0a0a0c">白</text>
+              <text x="25.5" y="54.5" text-anchor="middle" font-family="'Yu Mincho', 'Hiragino Mincho ProN', 'MS PMincho', serif" font-size="23" font-weight="700" fill="#ffffff">黒</text>
+              <circle cx="46.5" cy="21" r="6.4" fill="#ef1b1b"/>
+            </g>
+            <circle cx="32" cy="32" r="29" fill="none" stroke="#111111" stroke-width="2.4"/>
+          </svg>
+        </span>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <h1>モノクロまるっ</h1>
+            <small class="ver-badge">Ver.1.00</small>
+            <button type="button" id="aboutBtn" class="btn-help-inline">このツールについて</button>
+            <button type="button" id="helpBtn" class="btn-help-inline">ヘルプ</button>
+          </div>
+          <p class="brand-sub">白黒印刷用 画像補正ツール</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button type="button" id="headerSaveBtn" class="btn btn-primary btn-sm tabular" disabled>
+          表示中の補正画像を保存
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- メインワークスペース -->
+  <main id="workspace" class="workspace">
+    <!-- 隠しファイル入力 -->
+    <input type="file" id="fileInput" accept="image/jpeg,image/png,image/webp" multiple hidden>
+
+    <!-- 左カラム：画像入力・グレースケール化・暗部チェック・トーンカーブ -->
+    <aside class="left-column" aria-label="画像入力およびトーン確認">
+      <section class="panel-card">
+        <div class="left-panel-body">
+          <div class="left-input-group">
+            <!-- 画像ドロップ・選択エリア -->
+            <div id="sidebarDropZone" class="sidebar-dropzone">
+              <div class="sidebar-dropzone-head">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                  <polyline points="17 8 12 3 7 8"/>
+                  <line x1="12" y1="3" x2="12" y2="15"/>
+                </svg>
+                <strong>画像をドロップ、または選択</strong>
+              </div>
+              <p class="sidebar-dropzone-sub">JPEG / PNG / WebP ・ 複数枚可 ・ <kbd>Ctrl</kbd>+<kbd>V</kbd></p>
+              <div class="sidebar-dropzone-actions">
+                <button type="button" id="selectFilesBtn" class="btn btn-primary btn-sm">
+                  画像を選択
+                </button>
+                <button type="button" id="loadSampleBtn" class="btn btn-secondary btn-sm">
+                  サンプルで試す
+                </button>
+              </div>
+            </div>
+
+            <!-- グレースケール化トグル -->
+            <div class="toggle-row">
+              <div>
+                <label for="grayscaleToggle" class="toggle-title">グレースケール化</label>
+                <p class="toggle-desc">OFFでカラー維持</p>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="grayscaleToggle" checked>
+                <span class="switch-track"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="left-tone-group">
+
+            <!-- 暗部チェック（折りたたみ可能・リアルタイム変換後ヒストグラム付き） -->
+            <details id="blackCrushCard" class="crush-section crush-details" data-level="idle" open>
+              <summary class="crush-summary">
+                <span class="crush-section-title">暗部チェック</span>
+                <span id="crushBadge" class="crush-badge" aria-live="polite">待機中</span>
+              </summary>
+
+              <div class="crush-details-body">
+                <div id="crushNotice" class="crush-notice">
+                  <p id="crushTitle" class="crush-title">画像を読み込むと暗さをチェックします</p>
+                  <p id="crushDetail" class="crush-detail">変換後の明るさから、黒つぶれしやすさを自動で判定します。</p>
+                </div>
+
+                <div class="crush-hist-wrap" title="変換後の輝度ヒストグラム（左端の赤帯: 0〜2 スパイク領域 / 橙帯: 3〜15 暗部領域 / 破線: 中央輝度）">
+                  <canvas id="crushHistCanvas" class="crush-hist-canvas" width="480" height="116" aria-label="変換後の輝度ヒストグラム"></canvas>
+                  <div class="crush-hist-axis">
+                    <span>0 (黒)</span>
+                    <span>128</span>
+                    <span>255 (白)</span>
+                  </div>
+                </div>
+
+                <dl class="crush-metrics tabular">
+                  <div title="輝度 0〜15（肉眼でほぼ黒に見える領域）の割合。15〜20%以上が目安です">
+                    <dt>暗部(0〜15)</dt>
+                    <dd id="crushDarkRatio">--</dd>
+                  </div>
+                  <div title="輝度 0〜2 ÷ 輝度 3〜15 の比率。極端に高いと左端で階調が断ち切られている可能性があります">
+                    <dt>左端スパイク</dt>
+                    <dd id="crushSpikeRatio">--</dd>
+                  </div>
+                  <div title="画像全体の輝度中央値（50%点）。40以下は全体が暗めの目安です">
+                    <dt>中央輝度</dt>
+                    <dd id="crushMedianLuma">--</dd>
+                  </div>
+                </dl>
+              </div>
+            </details>
+
+            <!-- トーンカーブ（折りたたみ可能） -->
+            <details class="curve-details" open>
+              <summary class="curve-summary">
+                <span>トーンカーブ</span>
+                <span id="curveMeta" class="tabular curve-meta-inline">p = 1.00 / T = 250</span>
+              </summary>
+              <div class="curve-container">
+                <canvas id="curveCanvas" class="curve-canvas" width="560" height="220" aria-label="トーンカーブとヒストグラムのプレビュー"></canvas>
+              </div>
+            </details>
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- 中央カラム：プレビュー＆キュー（常時表示） -->
+    <section id="stageColumn" class="stage-column" aria-label="画像プレビュー">
+      <!-- アクティブ編集・プレビューエリア -->
+      <div id="editorArea" class="editor-area">
+        <!-- プレビュー上部ツールバー -->
+        <div class="preview-toolbar">
+          <div class="active-file-meta">
+            <span id="activeFilename" class="active-filename" title=""></span>
+            <span id="activeDimensions" class="meta-pill"></span>
+            <span id="autoStatusBadge" class="meta-pill meta-pill-accent"></span>
+          </div>
+
+          <div class="toolbar-controls">
+            <div class="segmented" role="group" aria-label="プレビュー表示モード">
+              <button type="button" class="seg-btn active" data-view-mode="split" aria-pressed="true">比較</button>
+              <button type="button" class="seg-btn" data-view-mode="after" aria-pressed="false">変換後</button>
+              <button type="button" class="seg-btn" data-view-mode="before" aria-pressed="false">元画像</button>
+            </div>
+
+            <label class="highlight-toggle" title="RGB(255,255,255) の完全な白になった領域を赤色で可視化します（ショートカット: W）">
+              <input type="checkbox" id="highlightToggle" checked>
+              <span class="highlight-dot" aria-hidden="true"></span>
+              <span class="highlight-label">白飛び確認</span>
+              <span id="clippedRatioBadge" class="clipped-badge">0.0%</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- ビフォー／アフター 比較ステージ -->
+        <div id="compareStage" class="compare-stage" data-mode="split">
+          <!-- 画像未読込時の空状態ガイド -->
+          <div id="stageEmptyState" class="stage-empty-state">
+            <div class="stage-empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+            </div>
+            <p class="stage-empty-title">まずは、ここに画像をドロップして追加</p>
+            <p class="stage-empty-sub">クリックで画像を選択 ・ <kbd>Ctrl</kbd>+<kbd>V</kbd> で貼り付け（JPEG / PNG / WebP）</p>
+            <div class="stage-empty-actions">
+              <button type="button" id="stageSelectFilesBtn" class="btn btn-primary btn-sm">画像を選択</button>
+              <button type="button" id="stageLoadSampleBtn" class="btn btn-secondary btn-sm">サンプルで試す</button>
+              <button type="button" id="stageOpenHelpBtn" class="btn btn-ghost btn-sm">はじめての使い方（ヘルプ）</button>
+            </div>
+          </div>
+
+          <div id="canvasFrame" class="canvas-frame" style="--split: 50%;" hidden>
+            <canvas id="beforeCanvas" class="preview-canvas before-canvas"></canvas>
+            <div id="afterClipLayer" class="after-clip-layer">
+              <canvas id="afterCanvas" class="preview-canvas after-canvas"></canvas>
+            </div>
+
+            <!-- 傾き補正グリッド ＆ 外側マスク（案A：操作中のみ外側半透明黒＋9×9、待機時3×3） -->
+            <div id="tiltCropOverlay" class="tilt-crop-overlay" aria-hidden="true" hidden>
+              <svg class="tilt-grid-svg tilt-grid-coarse" viewBox="0 0 100 100" preserveAspectRatio="none">
+                <g class="grid-halo">
+                  <line x1="33.333" y1="0" x2="33.333" y2="100" vector-effect="non-scaling-stroke"/>
+                  <line x1="66.667" y1="0" x2="66.667" y2="100" vector-effect="non-scaling-stroke"/>
+                  <line x1="0" y1="33.333" x2="100" y2="33.333" vector-effect="non-scaling-stroke"/>
+                  <line x1="0" y1="66.667" x2="100" y2="66.667" vector-effect="non-scaling-stroke"/>
+                </g>
+                <g class="grid-major">
+                  <line x1="33.333" y1="0" x2="33.333" y2="100" vector-effect="non-scaling-stroke"/>
+                  <line x1="66.667" y1="0" x2="66.667" y2="100" vector-effect="non-scaling-stroke"/>
+                  <line x1="0" y1="33.333" x2="100" y2="33.333" vector-effect="non-scaling-stroke"/>
+                  <line x1="0" y1="66.667" x2="100" y2="66.667" vector-effect="non-scaling-stroke"/>
+                </g>
+              </svg>
+              <svg class="tilt-grid-svg tilt-grid-fine" viewBox="0 0 100 100" preserveAspectRatio="none">
+                <g class="grid-halo grid-halo-minor">
+                  <line x1="11.111" y1="0" x2="11.111" y2="100" vector-effect="non-scaling-stroke"/>
+                  <line x1="22.222" y1="0" x2="22.222" y2="100" vector-effect="non-scaling-stroke"/>
+                  <line x1="44.444" y1="0" x2="44.444" y2="100" vector-effect="non-scaling-stroke"/>
+                  <line x1="55.556" y1="0" x2="55.556" y2="100" vector-effect="non-scaling-stroke"/>
+                  <line x1="77.778" y1="0" x2="77.778" y2="100" vector-effect="non-scaling-stroke"/>
+                  <line x1="88.889" y1="0" x2="88.889" y2="100" vector-effect="non-scaling-stroke"/>
+                  <line x1="0" y1="11.111" x2="100" y2="11.111" vector-effect="non-scaling-stroke"/>
+                  <line x1="0" y1="22.222" x2="100" y2="22.222" vector-effect="non-scaling-stroke"/>
+                  <line x1="0" y1="44.444" x2="100" y2="44.444" vector-effect="non-scaling-stroke"/>
+                  <line x1="0" y1="55.556" x2="100" y2="55.556" vector-effect="non-scaling-stroke"/>
+                  <line x1="0" y1="77.778" x2="100" y2="77.778" vector-effect="non-scaling-stroke"/>
+                  <line x1="0" y1="88.889" x2="100" y2="88.889" vector-effect="non-scaling-stroke"/>
+                </g>
+                <g class="grid-minor">
+                  <line x1="11.111" y1="0" x2="11.111" y2="100" vector-effect="non-scaling-stroke"/>
+                  <line x1="22.222" y1="0" x2="22.222" y2="100" vector-effect="non-scaling-stroke"/>
+                  <line x1="44.444" y1="0" x2="44.444" y2="100" vector-effect="non-scaling-stroke"/>
+                  <line x1="55.556" y1="0" x2="55.556" y2="100" vector-effect="non-scaling-stroke"/>
+                  <line x1="77.778" y1="0" x2="77.778" y2="100" vector-effect="non-scaling-stroke"/>
+                  <line x1="88.889" y1="0" x2="88.889" y2="100" vector-effect="non-scaling-stroke"/>
+                  <line x1="0" y1="11.111" x2="100" y2="11.111" vector-effect="non-scaling-stroke"/>
+                  <line x1="0" y1="22.222" x2="100" y2="22.222" vector-effect="non-scaling-stroke"/>
+                  <line x1="0" y1="44.444" x2="100" y2="44.444" vector-effect="non-scaling-stroke"/>
+                  <line x1="0" y1="55.556" x2="100" y2="55.556" vector-effect="non-scaling-stroke"/>
+                  <line x1="0" y1="77.778" x2="100" y2="77.778" vector-effect="non-scaling-stroke"/>
+                  <line x1="0" y1="88.889" x2="100" y2="88.889" vector-effect="non-scaling-stroke"/>
+                </g>
+                <g class="grid-halo">
+                  <line x1="33.333" y1="0" x2="33.333" y2="100" vector-effect="non-scaling-stroke"/>
+                  <line x1="66.667" y1="0" x2="66.667" y2="100" vector-effect="non-scaling-stroke"/>
+                  <line x1="0" y1="33.333" x2="100" y2="33.333" vector-effect="non-scaling-stroke"/>
+                  <line x1="0" y1="66.667" x2="100" y2="66.667" vector-effect="non-scaling-stroke"/>
+                </g>
+                <g class="grid-major">
+                  <line x1="33.333" y1="0" x2="33.333" y2="100" vector-effect="non-scaling-stroke"/>
+                  <line x1="66.667" y1="0" x2="66.667" y2="100" vector-effect="non-scaling-stroke"/>
+                  <line x1="0" y1="33.333" x2="100" y2="33.333" vector-effect="non-scaling-stroke"/>
+                  <line x1="0" y1="66.667" x2="100" y2="66.667" vector-effect="non-scaling-stroke"/>
+                </g>
+              </svg>
+            </div>
+
+            <span id="tagBefore" class="stage-tag tag-before">元画像</span>
+            <span id="tagAfter" class="stage-tag tag-after">
+              <span id="afterTagHighlightDot" class="tag-dot" hidden></span>
+              変換後
+            </span>
+
+            <div id="brushCursor" class="brush-cursor" aria-hidden="true" hidden></div>
+
+            <div
+              id="splitDivider"
+              class="split-divider"
+              role="slider"
+              tabindex="0"
+              aria-label="ビフォーアフター比較位置"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="50"
+            >
+              <div class="split-handle" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="9 18 3 12 9 6"/>
+                  <polyline points="15 6 21 12 15 18"/>
+                </svg>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 画像の傾き補正（デフォルト折りたたみ・中央ペイン下） -->
+        <details id="tiltPanel" class="tilt-panel">
+          <summary class="tilt-summary">
+            <span class="tilt-summary-title">画像の傾き補正</span>
+            <span class="tilt-summary-meta">
+              <span id="tiltOutputSizePill" class="meta-pill tabular" hidden></span>
+              <span id="tiltSummaryBadge" class="tilt-badge tabular">0.0°</span>
+            </span>
+          </summary>
+
+          <div class="tilt-panel-body">
+            <div class="tilt-slider-row">
+              <button type="button" id="tiltDecBtn" class="btn btn-secondary btn-xs tilt-step-btn" title="反時計回りに 0.1° 微調整" disabled>-0.1°</button>
+              <div class="tilt-range-wrap">
+                <span id="tiltMinLabel" class="slider-end-label tabular">-15°</span>
+                <div class="tilt-track-box">
+                  <input
+                    type="range"
+                    id="tiltSlider"
+                    class="tilt-range"
+                    min="-15"
+                    max="15"
+                    step="0.1"
+                    value="0"
+                    aria-label="画像の傾き角度（度）"
+                    disabled
+                  >
+                  <span class="tilt-zero-tick" aria-hidden="true"></span>
+                </div>
+                <span id="tiltMaxLabel" class="slider-end-label tabular">+15°</span>
+              </div>
+              <button type="button" id="tiltIncBtn" class="btn btn-secondary btn-xs tilt-step-btn" title="時計回りに 0.1° 微調整" disabled>+0.1°</button>
+              <button type="button" id="tiltAngleResetBtn" class="tilt-angle-btn tabular" title="クリックで 0.0° にリセット" disabled>0.0°</button>
+            </div>
+
+            <div class="tilt-options-row">
+              <label class="checkbox-row tilt-range-opt" title="調整範囲を標準の ±15° から ±30° まで広げます">
+                <input type="checkbox" id="tiltRange30Toggle">
+                <span>±30° まで拡張</span>
+              </label>
+
+              <div class="tilt-crop-mode-group">
+                <span class="tilt-opt-label">切り抜き:</span>
+                <div class="segmented" role="group" aria-label="自動トリミング方式">
+                  <button type="button" class="seg-btn active" data-crop-mode="keep-aspect" aria-pressed="true" title="元の縦横比を維持したまま余白なしで切り抜きます">比率維持</button>
+                  <button type="button" class="seg-btn" data-crop-mode="max-area" aria-pressed="false" title="縦横比を固定せず余白のない最大面積で切り抜きます（細長い画像に有効）">最大面積</button>
+                </div>
+              </div>
+
+              <span id="tiltLimitNote" class="tilt-limit-note tabular" hidden></span>
+            </div>
+          </div>
+        </details>
+
+        <!-- 読み込み済み画像キュー -->
+        <div class="queue-panel">
+          <div class="queue-header">
+            <span id="queueCountLabel" class="queue-title">読み込み済み画像 (0枚)</span>
+            <button type="button" id="clearAllBtn" class="btn-link-danger">すべてクリア</button>
+          </div>
+          <div id="queueList" class="queue-list" role="listbox" aria-label="読み込み済み画像一覧"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右カラム：補正コントロール -->
+    <aside class="controls-column" aria-label="補正設定">
+      <!-- カード 1：補正設定 -->
+      <section class="panel-card">
+        <button type="button" id="reAutoBtn" class="btn btn-secondary btn-sm btn-block" title="選択中の画像のみ初期補正（空の色飛び基準）を再計算して適用（他の画像の手動調整は保持）" disabled>
+          初期補正に戻す
+        </button>
+
+        <!-- スライダー 1：拡張スクリーン補正（0〜200% 標準 / 200〜300% 逆光等の厳しい条件用） -->
+        <div class="slider-block">
+          <div class="slider-header">
+            <label for="screenSlider">スクリーン強度</label>
+            <div class="slider-readout tabular">
+              <strong id="screenValue">0%</strong>
+              <span id="screenPValue" class="readout-sub">p = 1.00</span>
+            </div>
+          </div>
+          <div class="slider-inline" title="200〜300%：逆光等の厳しい条件で使用（200%で一旦止まります。離してから再度ドラッグすると201%以上へ上げられます）">
+            <span class="slider-end-label">0%</span>
+            <input
+              type="range"
+              id="screenSlider"
+              class="screen-range"
+              min="0"
+              max="300"
+              step="1"
+              value="0"
+              title="200〜300%：逆光等の厳しい条件で使用（200%で一旦止まります。離してから再度ドラッグすると201%以上へ上げられます）"
+            >
+            <span class="slider-end-label slider-end-warn" title="200〜300%：逆光等の厳しい条件で使用">300%</span>
+          </div>
+        </div>
+
+        <!-- スライダー 2：白の丸め込み閾値 -->
+        <div class="slider-block">
+          <div class="slider-header" title="指定した明るさ以上の薄いグレーを完全な白（255）に揃え、印刷時の紙地の地汚れを防ぎます">
+            <label for="whiteThresholdSlider">白の丸め込み閾値 <span class="symbol">T</span> <span class="badge-opt">補助</span></label>
+            <div class="slider-readout tabular">
+              <strong id="whiteThresholdValue">250</strong>
+              <span class="readout-sub">以上 → 255</span>
+            </div>
+          </div>
+          <div class="slider-inline" title="指定した明るさ以上の薄いグレーを完全な白（255）に揃え、印刷時の紙地の地汚れを防ぎます">
+            <span class="slider-end-label">強め</span>
+            <input type="range" id="whiteThresholdSlider" min="235" max="255" step="1" value="250">
+            <span class="slider-end-label">なし</span>
+          </div>
+        </div>
+
+        <!-- スライダー 3：シャドウ持ち上げ（0〜100% 標準 / 100〜200% 逆光等の厳しい条件用） -->
+        <div class="slider-block">
+          <div class="slider-header" title="純黒やハイライトを保ちつつ暗い部分だけを明るく持ち上げ、印刷時の黒つぶれを防ぎます">
+            <label for="shadowLiftSlider">シャドウ持ち上げ <span class="badge-opt">補助</span></label>
+            <div class="slider-readout tabular">
+              <strong id="shadowLiftValue">0%</strong>
+            </div>
+          </div>
+          <div class="slider-inline" title="100〜200%：逆光等の厳しい条件で使用（100%で一旦止まります。離してから再度ドラッグすると101%以上へ上げられます）">
+            <span class="slider-end-label">0%</span>
+            <input
+              type="range"
+              id="shadowLiftSlider"
+              class="shadow-range"
+              min="0"
+              max="200"
+              step="1"
+              value="0"
+              title="100〜200%：逆光等の厳しい条件で使用（100%で一旦止まります。離してから再度ドラッグすると101%以上へ上げられます）"
+            >
+            <span class="slider-end-label slider-end-warn" title="100〜200%：逆光等の厳しい条件で使用">200%</span>
+          </div>
+        </div>
+
+        <!-- 部分消し込み（エアブラシ詳細補正・デフォルトON） -->
+        <div class="split-layer-section">
+          <div class="toggle-row">
+            <div>
+              <label for="splitLayerToggle" class="toggle-title">部分消し込みを使う（2層分割）</label>
+              <p class="toggle-desc toggle-desc-inline">
+                <span>細部の白飛びを防止</span>
+                <button type="button" id="splitLayerHelpBtn" class="btn-desc-help" title="部分消し込み（2層分割）の使い方と仕組みを開く">📖説明</button>
+              </p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="splitLayerToggle" checked>
+              <span class="switch-track"></span>
+            </label>
+          </div>
+
+          <label id="maskOverlayRow" class="checkbox-row mask-overlay-row">
+            <input type="checkbox" id="maskOverlayToggle">
+            <span>マスク表示（削った領域をシアン表示）</span>
+          </label>
+
+          <div id="splitLayerControls" class="split-layer-controls">
+            <!-- ベース / 調整層の割合ゲージ -->
+            <div class="slider-block slider-block-sub">
+              <div class="slider-header">
+                <label for="splitRatioSlider">ベース / 調整層の割合</label>
+                <div class="slider-readout tabular">
+                  <strong id="splitRatioValue">50 : 50</strong>
+                </div>
+              </div>
+              <div class="slider-inline">
+                <span class="slider-end-label">ベース</span>
+                <input type="range" id="splitRatioSlider" class="ratio-range" min="0" max="100" step="1" value="50" style="--base-ratio: 50%;">
+                <span class="slider-end-label">調整層</span>
+              </div>
+              <div id="splitBreakdown" class="split-breakdown tabular">
+                ベース 0% ｜ 調整層 0%
+              </div>
+            </div>
+
+            <!-- ブラシサイズ（常時表示） -->
+            <div class="slider-block slider-block-sub">
+              <div class="slider-header">
+                <label for="brushSizeSlider">ブラシサイズ</label>
+                <strong id="brushSizeValue" class="tabular">120px</strong>
+              </div>
+              <input type="range" id="brushSizeSlider" min="10" max="200" step="1" value="120">
+            </div>
+
+            <!-- ブラシ詳細オプション（硬さ・強さは普段折りたたむ） -->
+            <details class="brush-sub-details">
+              <summary>ブラシ詳細オプション（硬さ・強さ）</summary>
+              <div class="brush-sub-body">
+                <div class="slider-block slider-block-sub">
+                  <div class="slider-header">
+                    <label for="brushHardnessSlider">硬さ（ぼかし）</label>
+                    <strong id="brushHardnessValue" class="tabular">20%</strong>
+                  </div>
+                  <input type="range" id="brushHardnessSlider" min="0" max="100" step="1" value="20">
+                </div>
+
+                <div class="slider-block slider-block-sub">
+                  <div class="slider-header">
+                    <label for="brushOpacitySlider">強さ（流量）</label>
+                    <strong id="brushOpacityValue" class="tabular">25%</strong>
+                  </div>
+                  <input type="range" id="brushOpacitySlider" min="5" max="100" step="1" value="25">
+                </div>
+              </div>
+            </details>
+
+            <!-- 補助コントロール -->
+            <div class="mask-aux-controls">
+              <div class="mask-action-btns">
+                <button type="button" id="maskUndoBtn" class="btn btn-secondary btn-xs" disabled title="元に戻す (Ctrl+Z)">
+                  元に戻す
+                </button>
+                <button type="button" id="maskRedoBtn" class="btn btn-secondary btn-xs" disabled title="やり直す (Ctrl+Y)">
+                  やり直す
+                </button>
+                <button type="button" id="maskResetBtn" class="btn btn-ghost btn-xs btn-reset-mask" disabled>
+                  リセット
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 複数枚時の一括処理オプション（折りたたみ・デフォルトは各画像ごとの初期補正） -->
+        <details id="batchModeRow" class="advanced-details" hidden>
+          <summary>複数画像の一括処理オプション</summary>
+          <div class="details-body">
+            <div class="segmented segmented-full" role="group" aria-label="複数画像の一括処理モード">
+              <button type="button" class="seg-btn active" data-batch-mode="per-image-auto" aria-pressed="true">
+                各画像ごとに初期補正
+              </button>
+              <button type="button" class="seg-btn" data-batch-mode="apply-current" aria-pressed="false">
+                現在の設定を全画像に適用
+              </button>
+            </div>
+            <p id="batchModeHint" class="field-hint">
+              各画像の明るさに合わせてスクリーン強度を初期算出します（標準）。
+            </p>
+          </div>
+        </details>
+
+        <!-- 初期補正の基準設定（折りたたみ） -->
+        <details class="advanced-details">
+          <summary>初期補正の基準設定</summary>
+          <div class="details-body">
+            <div class="slider-header">
+              <label for="autoPercentileSlider">上位ハイライト率（上位 N%）</label>
+              <strong id="autoPercentileValue" class="tabular">3.0%</strong>
+            </div>
+            <input type="range" id="autoPercentileSlider" min="1" max="8" step="0.5" value="3">
+            <p class="field-hint">
+              上位ハイライト率：元画像の明るい領域（輝度250未満の上位 N%）を基準に初期補正の強さを自動計算します（推奨 2%〜5%）。
+            </p>
+          </div>
+        </details>
+
+        <!-- 全設定の初期化（警告ダイアログ確認付き） -->
+        <div class="reset-all-footer">
+          <button
+            type="button"
+            id="resetAllSettingsBtn"
+            class="btn btn-secondary btn-sm btn-block btn-reset-all"
+            title="全画像の補正・マスク・傾き、および出力・ファイル名設定を初期状態に戻します"
+          >
+            全ての設定を初期化
+          </button>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <!-- 最右 常設バー ＆ 折りたたみメニュー（出力・ファイル設定・UI設定 統合） -->
+  <aside id="exportDrawer" class="export-drawer" aria-label="出力・ファイル設定・UI設定">
+    <div class="export-drawer-rail">
+      <button
+        type="button"
+        id="exportDrawerTab"
+        class="export-drawer-tab"
+        aria-expanded="false"
+        aria-controls="exportDrawerBody"
+        title="出力・ファイル設定・UI設定を開く／閉じる"
+      >
+        <span class="drawer-tab-arrow" aria-hidden="true">◀</span>
+        <span>出力・ファイル設定・UI設定</span>
+      </button>
+    </div>
+
+    <div id="exportDrawerBody" class="export-drawer-body" aria-hidden="true" inert>
+      <section id="drawerPanelExport" class="panel-card drawer-panel-card">
+        <div class="panel-card-header">
+          <h2>出力・ファイル設定・UI設定</h2>
+          <div class="drawer-header-right">
+            <span id="outputFormatBadge" class="format-badge">PNG（標準）</span>
+            <button type="button" id="closeExportDrawerBtn" class="icon-close-btn icon-close-btn-sm" aria-label="閉じる">×</button>
+          </div>
+        </div>
+
+        <!-- ダークモード設定（最上部） -->
+        <div class="drawer-ui-section">
+          <div class="toggle-row">
+            <div>
+              <label for="darkModeToggle" class="toggle-title">ダークモード</label>
+              <p class="toggle-desc">画面全体の配色を暗色テーマへ切り替えます</p>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="darkModeToggle">
+              <span class="switch-track"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- 接頭辞・接尾辞 -->
+        <div class="input-grid-2">
+          <div class="input-field">
+            <label for="prefixInput">接頭辞（先頭）</label>
+            <input type="text" id="prefixInput" placeholder="例: print_" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="input-field">
+            <label for="suffixInput">接尾辞（末尾）</label>
+            <input type="text" id="suffixInput" placeholder="未指定時は _bw" autocomplete="off" spellcheck="false">
+          </div>
+        </div>
+
+        <p id="forbiddenWarning" class="warning-inline" role="alert" hidden>
+          使用できない文字（\ / : * ? " &lt; &gt; |）は自動で <code>_</code> に置換されます。
+        </p>
+
+        <!-- 日時付与・区切り文字オプション -->
+        <div class="naming-options">
+          <label class="checkbox-row">
+            <input type="checkbox" id="timestampToggle">
+            <span>出力日時を付与 <code class="code-inline">YYYYMMDDHHmm</code></span>
+          </label>
+
+          <div id="timestampPositionRow" class="sub-option-row" hidden>
+            <span class="sub-option-label">日時の配置</span>
+            <div class="segmented" role="group" aria-label="出力日時の配置位置">
+              <button type="button" class="seg-btn active" data-ts-pos="end" aria-pressed="true">末尾</button>
+              <button type="button" class="seg-btn" data-ts-pos="start" aria-pressed="false">先頭</button>
+            </div>
+          </div>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="separatorToggle" checked>
+            <span>パーツ間の区切り文字 <code class="code-inline">_</code> を自動挿入</span>
+          </label>
+        </div>
+
+        <!-- 出力形式オプション（デフォルトはPNG、元形式・JPEGは折りたたみオプション） -->
+        <details class="advanced-details">
+          <summary>出力形式オプション（元形式・JPEG）</summary>
+          <div class="details-body">
+            <div class="segmented segmented-full" role="group" aria-label="出力ファイル形式">
+              <button type="button" class="seg-btn active" data-format="png" aria-pressed="true">PNG（標準）</button>
+              <button type="button" class="seg-btn" data-format="original" aria-pressed="false">元形式</button>
+              <button type="button" class="seg-btn" data-format="jpeg" aria-pressed="false">JPEG</button>
+            </div>
+
+            <div id="jpegQualityBlock" class="slider-block slider-block-sub" hidden>
+              <div class="slider-header">
+                <label for="jpegQualitySlider">JPEG 品質</label>
+                <strong id="jpegQualityValue" class="tabular">92%</strong>
+              </div>
+              <input type="range" id="jpegQualitySlider" min="50" max="100" step="1" value="92">
+            </div>
+          </div>
+        </details>
+
+        <!-- リアルタイム命名プレビュー -->
+        <div class="naming-preview-box" aria-live="polite">
+          <div class="naming-preview-header">
+            <span>出力ファイル名プレビュー</span>
+            <span id="fallbackBadge" class="fallback-pill" hidden>重複防止: _bw 自動付与</span>
+          </div>
+          <div class="naming-preview-flow">
+            <span id="previewSourceName" class="mono-muted">photo.jpg</span>
+            <span class="arrow" aria-hidden="true">→</span>
+            <strong id="previewOutputName" class="mono-result">photo_bw.png</strong>
+          </div>
+        </div>
+
+        <!-- ダウンロード進捗 -->
+        <div id="exportProgress" class="export-progress" hidden>
+          <div class="progress-track">
+            <div id="exportProgressBar" class="progress-bar" style="width: 0%;"></div>
+          </div>
+          <span id="exportProgressText" class="progress-text">処理中...</span>
+        </div>
+
+        <!-- 出力アクション -->
+        <div class="export-actions">
+          <button type="button" id="downloadBtn" class="btn btn-primary btn-lg btn-block" disabled>
+            変換画像をダウンロード
+          </button>
+          <button type="button" id="downloadSingleBtn" class="btn btn-ghost btn-sm btn-block" hidden>
+            表示中の補正画像を保存
+          </button>
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <!-- このツールについてダイアログ -->
+  <dialog id="aboutDialog" class="modal-dialog modal-dialog-sm" aria-labelledby="aboutDialogTitle">
+    <div class="modal-header">
+      <h2 id="aboutDialogTitle">このツールについて</h2>
+      <button type="button" id="closeAboutBtn" class="icon-close-btn" aria-label="閉じる">×</button>
+    </div>
+    <div class="modal-body">
+      <dl class="about-list">
+        <div>
+          <dt>ツール名</dt>
+          <dd>モノクロまるっ（白黒印刷用 画像補正ツール）</dd>
+        </div>
+        <div>
+          <dt>バージョン</dt>
+          <dd class="tabular">Ver.1.00</dd>
+        </div>
+        <div>
+          <dt>最終更新日</dt>
+          <dd class="tabular">2026-12-11</dd>
+        </div>
+        <div>
+          <dt>著作権表記</dt>
+          <dd>(C) しーさいど</dd>
+        </div>
+        <div>
+          <dt>ライセンス</dt>
+          <dd>MIT License</dd>
+        </div>
+      </dl>
+    </div>
+  </dialog>
+
+  <!-- ヘルプ・アルゴリズム解説ダイアログ -->
+  <dialog id="helpDialog" class="modal-dialog" aria-labelledby="helpDialogTitle">
+    <div class="modal-header">
+      <h2 id="helpDialogTitle">「モノクロまるっ」の仕組みと使い方</h2>
+      <button type="button" id="closeHelpBtn" class="icon-close-btn" aria-label="閉じる">×</button>
+    </div>
+    <div class="modal-body">
+      <section class="modal-section">
+        <h3>このツールについて（「スクリーン」合成の活用）</h3>
+        <p class="modal-prose">
+          画像編集ソフトのレイヤー合成モード<strong>「スクリーン」</strong>は、同じ画像を重ねて光を足し合わせる処理で、純黒を保ったまま中間調から明部を滑らかに明るくできます。本ツールは、白黒印刷で起きやすい「暗部の黒つぶれ」と「空や紙地のうっすらとしたグレー汚れ」を防ぐため、このスクリーン合成を軸に白黒印刷向きの明るさへ手軽に整えることを目的としています。
+        </p>
+      </section>
+
+      <section class="modal-section">
+        <h3>基本の使い方</h3>
+        <ol>
+          <li>画像をドロップ（または<strong>「サンプルで試す」</strong>）すると初期補正がかかります。</li>
+          <li>上部の<strong>白飛び確認（% 数値と赤表示）</strong>を見ながら、<strong>「スクリーン強度」</strong>や<strong>「シャドウ持ち上げ」</strong>で明るさを整えます。</li>
+          <li>残したい部分まで赤くなったら、画像上をマウスでなぞって抑えます（部分消し込み）。</li>
+          <li>右上の<strong>「表示中の補正画像を保存」</strong>（複数枚まとめ保存は右端タブ）から書き出します。</li>
+        </ol>
+      </section>
+
+      <section class="modal-section">
+        <h3>コツ：白飛びを怖がらない</h3>
+        <p class="modal-note">
+          写真では「白飛び＝悪」とされがちですが、白黒印刷では真っ白（赤表示）の部分に<strong>紙の白さがそのまま反映されるため、印刷で最もきれいに再現されやすい</strong>のが特徴です。空や余白など<strong>白飛びしてもよい部分は敢えて飛ばしつつ</strong>、「白飛び確認」の数値を見ながら調整してください（初期補正は控えめな目安なので、不足時は自分で強めて仕上げます）。
+        </p>
+      </section>
+
+      <section class="modal-section">
+        <h3>部分消し込み（エアブラシ）</h3>
+        <p class="modal-prose">
+          全体を明るくして残したい細部（雲・白い服・文字など）まで赤くなった箇所をなぞると、その部分の白飛びだけを自然に抑えられます（初期状態で ON）。やや使い方が特殊ですが、<strong>お絵かきツールでのレイヤー補正方法を応用した仕様</strong>です。
+        </p>
+      </section>
+
+      <details class="help-details">
+        <summary>補足：専門用語・詳細項目の説明</summary>
+        <dl class="help-glossary">
+          <div>
+            <dt>スクリーン強度</dt>
+            <dd>全体の明るさ補正のメイン設定。200% で一旦止まり、離して再ドラッグすると逆光等の厳しい条件向けに 300% まで上げられます。</dd>
+          </div>
+          <div>
+            <dt>白の丸め込み閾値 T</dt>
+            <dd>指定した明るさ以上の薄いグレーを完全な白（255）に揃え、印刷時の紙地のグレー汚れを防ぎます。</dd>
+          </div>
+          <div>
+            <dt>シャドウ持ち上げ</dt>
+            <dd>純黒やハイライトを保ちつつ暗い部分だけを持ち上げ、黒つぶれを防ぎます（100% で一旦停止、再ドラッグで 200% まで解放）。</dd>
+          </div>
+          <div>
+            <dt>暗部(0〜15)</dt>
+            <dd>肉眼や印刷でほぼ真っ黒に見える領域の割合。15〜20% 以上が暗部多めの目安です。</dd>
+          </div>
+          <div>
+            <dt>左端スパイク</dt>
+            <dd>輝度 0〜2 ÷ 輝度 3〜15 の比率。極端に高いと暗い側で階調が断ち切られている（黒つぶれ）可能性があります。</dd>
+          </div>
+          <div>
+            <dt>中央輝度</dt>
+            <dd>画像全体の明るさの中央値（50%点）。40 以下は全体が暗めの目安です。</dd>
+          </div>
+          <div>
+            <dt>上位ハイライト率（上位 N%）</dt>
+            <dd>初期補正の基準にする明るい領域の割合（輝度 250 未満の上位 N%、推奨 2〜5%）。</dd>
+          </div>
+          <div>
+            <dt>比率維持 / 最大面積（傾き補正）</dt>
+            <dd>自動切り抜き時に元の縦横比を保つか、細長い画像向けに余白なしの最大面積で切るかの選択です（0°時は無劣化）。</dd>
+          </div>
+        </dl>
+      </details>
+
+      <details class="help-details">
+        <summary>ショートカットキー</summary>
+        <div class="shortcut-list">
+          <div><kbd>Ctrl</kbd> + <kbd>V</kbd><span>クリップボード画像を貼り付け</span></div>
+          <div><kbd>W</kbd><span>白飛び確認オーバーレイ ON/OFF</span></div>
+          <div><kbd>Ctrl</kbd> + <kbd>Z</kbd><span>マスク描画を元に戻す（Undo）</span></div>
+          <div><kbd>Ctrl</kbd> + <kbd>Y</kbd> / <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Z</kbd><span>マスク描画をやり直す（Redo）</span></div>
+          <div><kbd>[</kbd> / <kbd>]</kbd><span>エアブラシサイズの縮小・拡大</span></div>
+          <div><kbd>←</kbd> / <kbd>→</kbd><span>比較スライダー移動（フォーカス時）</span></div>
+        </div>
+      </details>
+
+      <div class="modal-meta">
+        <span>モノクロまるっ Ver.1.00</span>
+        <span>最終更新日: 2026-12-11</span>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 部分消し込み（2層分割）説明ダイアログ -->
+  <dialog id="splitLayerHelpDialog" class="modal-dialog modal-dialog-sm" aria-labelledby="splitLayerHelpTitle">
+    <div class="modal-header">
+      <h2 id="splitLayerHelpTitle">部分消し込み（2層分割）の使い方と仕組み</h2>
+      <button type="button" id="closeSplitLayerHelpBtn" class="icon-close-btn" aria-label="閉じる">×</button>
+    </div>
+    <div class="modal-body">
+      <section class="modal-section">
+        <h3>使い方</h3>
+        <p class="modal-prose">
+          スイッチが ON のとき、プレビュー上で赤く白飛びしている細部をなぞると、その部分の白飛びを抑えられます。効き具合は「ベース / 調整層の割合」で調整でき、削った範囲は「マスク表示」で確認できます。
+        </p>
+      </section>
+
+      <section class="modal-section">
+        <h3>補正する仕組み</h3>
+        <p class="modal-prose">
+          設定したスクリーン強度を土台の「ベース層」と上乗せ分の「調整層」の2層に分け、なぞった部分だけ調整層をエアブラシで薄く削ります。ベース層の明るさは残るため、暗く戻しすぎず細部の階調だけを自然に引き戻せます。
+        </p>
+      </section>
+    </div>
+  </dialog>
+
+  <!-- 全ての設定を初期化 確認ダイアログ -->
+  <dialog id="resetAllDialog" class="modal-dialog modal-dialog-sm" aria-labelledby="resetAllDialogTitle" aria-describedby="resetAllDialogDesc">
+    <div class="modal-header">
+      <h2 id="resetAllDialogTitle">全ての設定を初期化しますか？</h2>
+      <button type="button" id="closeResetAllBtn" class="icon-close-btn" aria-label="閉じる">×</button>
+    </div>
+    <div class="modal-body">
+      <div id="resetAllDialogDesc" class="modal-warning-box" role="alert">
+        <p class="modal-warning-lead">現在の補正設定・編集内容・出力設定をすべて初期状態に戻します。この操作は元に戻せません。</p>
+        <ul class="modal-warning-list">
+          <li>補正スライダー（スクリーン強度・白の丸め込み閾値 <code>T=250</code>・シャドウ持ち上げ <code>0%</code>・グレースケール化 ON・初期補正基準 <code>3.0%</code>・一括処理モード）</li>
+          <li>読み込み済み全画像の手動微調整・部分消し込みマスク（Undo履歴含む）・傾き補正（<code>0.0°</code> / 比率維持）</li>
+          <li>エアブラシ設定・プレビュー表示設定（比較モード・白飛び確認 ON・比較位置 <code>50%</code>）</li>
+          <li>出力形式（PNG）・ファイル名設定（接頭辞・接尾辞・日時・区切り文字）</li>
+        </ul>
+      </div>
+      <p class="modal-warning-note">※ 読み込み済みの画像自体は残ります（各画像に初期補正が再適用されます）。</p>
+      <div class="modal-footer">
+        <button type="button" id="cancelResetAllBtn" class="btn btn-secondary btn-sm" autofocus>キャンセル</button>
+        <button type="button" id="confirmResetAllBtn" class="btn btn-danger btn-sm">全て初期化する</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- トースト通知 -->
+  <div id="toastContainer" class="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- クラシック script 読込により file:// 直開きでも静的ホスティングでも動作 -->
+  <script defer src="js/sample-data.js"></script>
+  <script defer src="js/image-processor.js"></script>
+  <script defer src="js/filename.js"></script>
+  <script defer src="js/zip-builder.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
